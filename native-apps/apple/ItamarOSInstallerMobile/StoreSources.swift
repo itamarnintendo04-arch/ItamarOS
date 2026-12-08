@@ -233,11 +233,11 @@ final class ItamarStore: ObservableObject {
                 let asset = app.asset_name ?? ""
                 guard tag.range(of: #"^[A-Za-z0-9._-]+$"#, options: .regularExpression) != nil,
                       asset.range(of: #"^[A-Za-z0-9._-]+\\.ipa$"#, options: .regularExpression) != nil else { return nil }
-                link = URL(string: "https://github.com/itamarnintendo04-arch/ItamarOS/releases/download/\\(tag)/\\(asset)")
-                releaseLink = URL(string: "https://github.com/itamarnintendo04-arch/ItamarOS/releases/tag/\\(tag)")
+                link = URL(string: "https://github.com/itamarnintendo04-arch/ItamarOS/releases/download/\(tag)/\(asset)")
+                releaseLink = URL(string: "https://github.com/itamarnintendo04-arch/ItamarOS/releases/tag/\(tag)")
                 let path = app.icon_path ?? ""
                 iconLink = path.contains("..") || path.isEmpty ? nil :
-                    URL(string: "https://raw.githubusercontent.com/itamarnintendo04-arch/ItamarOS/main/\\(path)")
+                    URL(string: "https://raw.githubusercontent.com/itamarnintendo04-arch/ItamarOS/main/\(path)")
             } else {
                 link = app.download_url.flatMap(URL.init(string:))
                 releaseLink = app.release_url.flatMap(URL.init(string:))
