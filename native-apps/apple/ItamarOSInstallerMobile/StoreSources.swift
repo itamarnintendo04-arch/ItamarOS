@@ -206,11 +206,19 @@ final class ItamarStore: ObservableObject {
         guard data.count > 0 && data.count <= 450_000 else {
             throw StoreValidationError.message("Source response is empty or exceeds 450 KB.")
         }
-        let envelope = try JSONDecoder().decode(StoreSourceEnvelope.self, from: data)
-        guard envelope.schema_version == 1, envelope.apps.count <= 200 else {
-            throw StoreValidationError.message("Unsupported source version or too many apps.")
+        if let envelope = try? JSONDecoder().decode(StoreSourceEnvelope.self, from: data) {
+            guard envelope.schema_version == 1, envelope.apps.count <= 200 else {
+                throw StoreValidationError.message("Unsupported ItamarOS source version or too many apps.")
+            }
+            return decodeItamarOSApps(envelope.apps, source: source, sourceName: envelope.name)
         }
-        let accepted: [StoreItem] = envelope.apps.compactMap { app in
+        return try decodeAltStoreSource(data, source: source)
+    }
+
+    private func decodeItamarOSApps(_ apps: [StoreSourceEntry],
+                                    source: StoreSource,
+                                    sourceName: String?) -> [StoreItem] {
+        let accepted: [StoreItem] = apps.compactMap { app in
             guard app.id.count >= 2 && app.id.count < 120 &&
                     app.id.range(of: #"^[A-Za-z0-9._-]+$"#, options: .regularExpression) != nil,
                   app.name.count >= 1 && app.name.count < 130,
@@ -224,37 +232,86 @@ final class ItamarStore: ObservableObject {
                 let tag = app.release_tag ?? ""
                 let asset = app.asset_name ?? ""
                 guard tag.range(of: #"^[A-Za-z0-9._-]+$"#, options: .regularExpression) != nil,
-                      asset.range(of: #"^[A-Za-z0-9._-]+\.ipa$"#, options: .regularExpression) != nil else { return nil }
-                link = URL(string: "https://github.com/itamarnintendo04-arch/ItamarOS/releases/download/\(tag)/\(asset)")
-                releaseLink = URL(string: "https://github.com/itamarnintendo04-arch/ItamarOS/releases/tag/\(tag)")
+                      asset.range(of: #"^[A-Za-z0-9._-]+\\.ipa$"#, options: .regularExpression) != nil else { return nil }
+                link = URL(string: "https://github.com/itamarnintendo04-arch/ItamarOS/releases/download/\\(tag)/\\(asset)")
+                releaseLink = URL(string: "https://github.com/itamarnintendo04-arch/ItamarOS/releases/tag/\\(tag)")
                 let path = app.icon_path ?? ""
                 iconLink = path.contains("..") || path.isEmpty ? nil :
-                    URL(string: "https://raw.githubusercontent.com/itamarnintendo04-arch/ItamarOS/main/\(path)")
+                    URL(string: "https://raw.githubusercontent.com/itamarnintendo04-arch/ItamarOS/main/\\(path)")
             } else {
                 link = app.download_url.flatMap(URL.init(string:))
                 releaseLink = app.release_url.flatMap(URL.init(string:))
                 iconLink = app.icon_url.flatMap(URL.init(string:))
             }
-            guard let link, Self.isSafeHTTPS(link),
-                  link.path.lowercased().hasSuffix(".ipa") else { return nil }
+            guard let link, Self.isSafeHTTPS(link), link.path.lowercased().hasSuffix(".ipa") else { return nil }
             let screenURLs = (app.screenshots ?? []).prefix(6)
                 .compactMap(URL.init(string:)).filter(Self.isSafeHTTPS)
             return StoreItem(
-                id: source.id + "::" + app.id,
-                appID: app.id, name: app.name, summary: String(app.description.prefix(400)),
-                category: app.category, developer: source.official ? "ItamarOS" : String((app.developer ?? source.name).prefix(120)),
+                id: source.id + "::" + app.id, appID: app.id, name: app.name,
+                summary: String(app.description.prefix(400)), category: app.category,
+                developer: source.official ? "ItamarOS" : String((app.developer ?? source.name).prefix(120)),
                 bundleID: app.bundle_id, version: app.version ?? (app.release_tag ?? "Preview"),
                 iconURL: iconLink.flatMap { Self.isSafeHTTPS($0) ? $0 : nil },
-                screenshots: screenURLs,
-                downloadURL: link,
+                screenshots: screenURLs, downloadURL: link,
                 releaseURL: releaseLink.flatMap { Self.isSafeHTTPS($0) ? $0 : nil },
-                sourceID: source.id, sourceName: source.official ? "ItamarOS Official" :
-                    String((envelope.name ?? source.name).prefix(90)),
+                sourceID: source.id,
+                sourceName: source.official ? "ItamarOS Official" : String((sourceName ?? source.name).prefix(90)),
                 official: source.official,
                 requiresSigning: source.official ? true : (app.requires_signing ?? true)
             )
         }
         return accepted
+    }
+
+    // AltStore source compatibility: https://altstore.io/
+    // The latest version entry is used; source metadata is treated as untrusted.
+    private func decodeAltStoreSource(_ data: Data, source: StoreSource) throws -> [StoreItem] {
+        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let apps = root["apps"] as? [[String: Any]],
+              apps.count <= 200 else {
+            throw StoreValidationError.message("This is not a supported AltStore source.")
+        }
+        let catalogName = (root["name"] as? String).map { String($0.prefix(90)) } ?? source.name
+        let items: [StoreItem] = apps.compactMap { app in
+            guard let name = app["name"] as? String, !name.isEmpty, name.count < 130,
+                  let bundleID = app["bundleIdentifier"] as? String,
+                  bundleID.count >= 3, bundleID.count < 240, bundleID.contains("."),
+                  let versions = app["versions"] as? [[String: Any]],
+                  let latest = versions.first,
+                  let downloadString = latest["downloadURL"] as? String,
+                  let downloadURL = URL(string: downloadString),
+                  Self.isSafeHTTPS(downloadURL), downloadURL.path.lowercased().hasSuffix(".ipa") else {
+                return nil
+            }
+            let appID = (app["bundleIdentifier"] as? String) ?? bundleID
+            guard appID.range(of: #"^[A-Za-z0-9._-]+$"#, options: .regularExpression) != nil else { return nil }
+            let iconURL = (app["iconURL"] as? String).flatMap(URL.init(string:))
+            let releaseURL = (app["website"] as? String).flatMap(URL.init(string:))
+            let version = (latest["version"] as? String) ?? (latest["buildVersion"] as? String) ?? "Latest"
+            let description = (app["localizedDescription"] as? String)
+                ?? (app["subtitle"] as? String) ?? "App from an AltStore-compatible source."
+            let developer = (app["developerName"] as? String) ?? catalogName
+            let rawCategory = (app["category"] as? String) ?? "Apps"
+            let category = rawCategory.localizedCaseInsensitiveContains("game") ? "Games" : rawCategory
+            let screenshots = (app["screenshots"] as? [[String: Any]] ?? [])
+                .prefix(6).compactMap { $0["imageURL"] as? String }
+                .compactMap(URL.init(string:)).filter(Self.isSafeHTTPS)
+            return StoreItem(
+                id: source.id + "::" + appID, appID: appID, name: name,
+                summary: String(description.prefix(400)), category: category,
+                developer: String(developer.prefix(120)), bundleID: bundleID,
+                version: String(version.prefix(50)),
+                iconURL: iconURL.flatMap { Self.isSafeHTTPS($0) ? $0 : nil },
+                screenshots: screenshots, downloadURL: downloadURL,
+                releaseURL: releaseURL.flatMap { Self.isSafeHTTPS($0) ? $0 : nil },
+                sourceID: source.id, sourceName: catalogName,
+                official: false, requiresSigning: true
+            )
+        }
+        guard !items.isEmpty else {
+            throw StoreValidationError.message("No compatible IPA versions were found in this AltStore source.")
+        }
+        return items
     }
 
     func download(_ item: StoreItem) async {
