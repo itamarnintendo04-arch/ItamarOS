@@ -1,10 +1,15 @@
-# ItamarOS Store — Community Source JSON format
+# ItamarOS Store — Community Source formats
 
 Official ItamarOS source: `https://raw.githubusercontent.com/itamarnintendo04-arch/ItamarOS/main/catalog/ios-apps.json`.
 
 **The official source is built in and cannot be removed or impersonated. It includes ALL first-party iOS apps: games, BrowserOS, Screen Balance, ItamarCut, Voice Recorder, ItamarOS Authenticator, and ItamarOS Installer.**
 
-To add a third-party source, host a JSON document over public **HTTPS**, with a content length below 450 KB, using the schema below. Sources are opt-in and **not verified or endorsed** by ItamarOS. The importer performs field, URL, extension and Bundle ID checks, but these checks **do not prove that a third-party IPA is trustworthy**.
+To add a third-party source, paste its public **HTTPS** URL in Store → Sources → Add Source. The iPhone app accepts both:
+
+- **AltStore source JSON** — the standard AltStore-style catalog with a top-level `apps` array, each app's `bundleIdentifier`, and a `versions` array containing `downloadURL`. The latest version entry is used.
+- **ItamarOS source JSON** — the schema documented below.
+
+Catalog responses must be no larger than 450 KB and contain at most 200 apps. Sources are opt-in and **not verified or endorsed** by ItamarOS. Import checks fields, HTTPS URLs, IPA extensions and the downloaded IPA's Bundle ID; these checks **do not prove that a third-party IPA is trustworthy**.
 
 ```json
 {
@@ -37,6 +42,8 @@ Required app fields: `id`, `name`, `description`, `category`, `bundle_id`, and `
 
 The official registry has a separate trusted format using `release_tag` and `asset_name`; those become GitHub Release URLs **only for the immutable built-in official source**. Community sources cannot become official by setting a JSON field.
 
-Download behavior: manual user approval, HTTPS only, limited size, IPA structure and expected Bundle ID checks, and export of the downloaded file. A user-provided P12/password is **never** posted to community source servers. An unsigned IPA requires an authorized Apple certificate and matching provisioning. On iPhone, downloading or signing an IPA does not install it. Use Apple-approved distribution or a supported paired device installer. There is no automatic silent install, sideload trust bypass, or promise that an arbitrary source is safe.
+Download behavior: manual user approval, HTTPS only, limited catalog size, IPA structure and expected Bundle ID checks, and export of the downloaded file. A user-provided P12/password is **never** posted to community source servers. An unsigned IPA requires an authorized Apple certificate and matching provisioning profile. Downloading, signing, or generating an OTA manifest does not itself install an app. OTA installation requires a correctly signed IPA, a compatible manifest hosted over HTTPS, and an Apple-supported distribution/provisioning setup. There is no automatic silent install, sideload trust bypass, or promise that an arbitrary source is safe.
+
+**Important:** AltStore compatibility here means reading its source catalog format and resolving the IPA download URL. It does not mean that AltStore's own signing, Patreon, or installation services are embedded in ItamarOS.
 
 **Windows**: Add sources under Sources → Add Source. Their lists are separately labeled Community and cannot overwrite official app IDs. **iPhone**: Store → Sources → Add Community Source. Sources are saved locally per device.
