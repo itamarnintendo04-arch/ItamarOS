@@ -1,0 +1,79 @@
+name: iOS Build (macOS 26 Intel)
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-macos26-intel-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-ios:
+    name: Build ItamarOS Installer for iOS
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcodebuild -showsdks
+
+      - name: Install XcodeGen
+        run: |
+          set -euo pipefail
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen --version
+
+      - name: Generate Xcode project
+        working-directory: native-apps/apple/ItamarOSInstallerMobile
+        run: |
+          set -euo pipefail
+          xcodegen generate --spec project.yml
+          test -d ItamarOSInstallerMobile.xcodeproj
+
+      - name: Build unsigned iOS app
+        working-directory: native-apps/apple/ItamarOSInstallerMobile
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project ItamarOSInstallerMobile.xcodeproj \
+            -scheme ItamarOSInstaller \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/ItamarOSDerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          APP_PATH="$(find "$RUNNER_TEMP/ItamarOSDerivedData/Build/Products/Release-iphoneos" -maxdepth 1 -type d -name '*.app' -print -quit)"
+          if [ -z "$APP_PATH" ]; then
+            echo "Built .app bundle was not found."
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          ditto "$APP_PATH" "$RUNNER_TEMP/ipa/Payload/$(basename "$APP_PATH")"
+          ditto -c -k --sequesterRsrc --keepParent "$RUNNER_TEMP/ipa/Payload" "$RUNNER_TEMP/ItamarOSInstaller-unsigned.ipa"
+          test -s "$RUNNER_TEMP/ItamarOSInstaller-unsigned.ipa"
+
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: ItamarOSInstaller-iOS-macOS26-Intel-unsigned
+          path: ${{ runner.temp }}/ItamarOSInstaller-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
