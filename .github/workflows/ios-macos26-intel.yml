@@ -1,4 +1,5 @@
 name: iOS Build (macOS 26 Intel)
+# Runs on pushes to main and can also be started manually.
 
 on:
   push:
